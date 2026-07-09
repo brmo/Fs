@@ -60,11 +60,13 @@ body { overflow: hidden; background: #000; font-family: 'Consolas', 'Courier New
 </head>
 <body>
 <div id="loading">
-  <span class="blink">LOADING FLIGHT SIMULATOR...</span>
+  <span style="color:#fff;">✈ BROWSER FLIGHT SIMULATOR</span><br>
+  <span style="font-size:14px;">Hold W for throttle → Pull ↑ to pitch → Lift off at ~100 KTS</span>
 </div>
 <div id="hud">
   <div class="hud-item"><div class="hud-label">ALTITUDE</div><div class="hud-value" id="hud-alt">0 FT</div></div>
   <div class="hud-item"><div class="hud-label">SPEED</div><div class="hud-value" id="hud-spd">0 KTS</div></div>
+  <div class="hud-item"><div class="hud-label">THROTTLE</div><div class="hud-value" id="hud-thr">0%</div></div>
   <div class="hud-item"><div class="hud-label">HEADING</div><div class="hud-value" id="hud-hdg">000°</div></div>
   <div class="hud-item"><div class="hud-label">VERTICAL SPD</div><div class="hud-value" id="hud-vs">0 FT/MIN</div></div>
 </div>
@@ -406,7 +408,8 @@ for (let i = 0; i < 60; i++) {
 
 // ── Aircraft ──
 const aircraft = new THREE.Group();
-aircraft.position.set(0, getTerrainHeight(0, 0) + 30, 0);
+aircraft.position.set(-350, getTerrainHeight(-350, 0) + 0.5, 0);
+aircraft.rotation.set(0, 0, 0.06);
 scene.add(aircraft);
 
 // Fuselage
@@ -501,29 +504,27 @@ tailWheel.position.set(-6, -1.8, 0);
 aircraft.add(tailWheel);
 
 // ── Runway ──
-const runwayGeo = new THREE.PlaneGeometry(30, 800);
+const runwayGeo = new THREE.PlaneGeometry(800, 30);
 const runwayMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
 const runway = new THREE.Mesh(runwayGeo, runwayMat);
 runway.rotation.x = -Math.PI / 2;
-runway.position.set(0, getTerrainHeight(0, 200) + 0.2, 200);
+runway.position.set(0, getTerrainHeight(0, 0) + 0.2, 0);
 runway.receiveShadow = true;
 worldGroup.add(runway);
 
-// Runway markings
-const markGeo = new THREE.PlaneGeometry(2, 20);
+const markGeo = new THREE.PlaneGeometry(20, 2);
 const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-for (let z = -380; z <= 380; z += 40) {
+for (let x = -380; x <= 380; x += 40) {
   const mark = new THREE.Mesh(markGeo, markMat);
   mark.rotation.x = -Math.PI / 2;
-  mark.position.set(0, getTerrainHeight(0, 200 + z) + 0.3, 200 + z);
+  mark.position.set(x, getTerrainHeight(x, 0) + 0.3, 0);
   worldGroup.add(mark);
 }
 
-// Lights
-for (let z = -380; z <= 380; z += 20)
+for (let x = -380; x <= 380; x += 20)
   for (let s = -1; s <= 1; s += 2) {
     const light = new THREE.PointLight(0xffff00, 0.5, 30);
-    light.position.set(s * 15, 2, 200 + z);
+    light.position.set(x, 2, s * 15);
     worldGroup.add(light);
   }
 
@@ -573,66 +574,65 @@ function getAltitude() {
 
 function computeAerodynamics(dt) {
   const spd = state.velocity.length();
-  if (spd < 0.1) return;
-
-  const forward = aircraft.getWorldDirection(new THREE.Vector3());
+  const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(aircraft.quaternion);
   const right = new THREE.Vector3().crossVectors(forward, aircraft.up).normalize();
   const up = aircraft.up.clone();
 
   const vLocal = new THREE.Vector3(
     state.velocity.dot(right),
     state.velocity.dot(up),
-    state.velocity.dot(forward.normalize())
+    state.velocity.dot(forward.clone().normalize())
   );
-
   const vForward = -vLocal.z;
-  const dynamicPressure = 0.5 * 1.225 * spd * spd;
+  const dynamicPressure = spd > 0.5 ? 0.5 * 1.225 * spd * spd : 0;
 
-  // Lift
-  const CL = 0.35 * 3.5;
-  const liftMag = CL * dynamicPressure * CONFIG.wingArea;
-  const liftDirection = up.clone().multiplyScalar(liftMag);
-
-  // Drag
-  const inducedDrag = liftMag * liftMag / (4 * Math.PI * 10 * spd * spd * CONFIG.wingArea);
-  const cdTotal = CONFIG.cdProfile + (liftMag / dynamicPressure) / (Math.PI * 10 * CONFIG.wingArea / CONFIG.wingArea);
-  const dragMag = cdTotal * dynamicPressure * CONFIG.wingArea + inducedDrag;
-  const dragForce = state.velocity.clone().normalize().multiplyScalar(-dragMag);
-
-  // Gravity
+  // Always gravity + thrust
   const gravityForce = new THREE.Vector3(0, -CONFIG.gravity * CONFIG.mass, 0);
-
-  // Engine thrust
   const thrustForce = forward.clone().multiplyScalar(state.throttle * CONFIG.enginePower);
 
-  // Control surfaces (creates torque)
-  const controls = getControls();
-  const pitchTorque = controls.pitch * 8000 * Math.min(spd / 50, 2);
-  const rollTorque = controls.roll * 6000 * Math.min(spd / 50, 2);
-  const yawTorque = controls.yaw * 1000 * Math.min(spd / 50, 2);
+  let liftDirection = new THREE.Vector3();
+  let dragForce = new THREE.Vector3();
 
-  const pitchAxis = right.clone();
-  const rollAxis = forward.clone();
-  const yawAxis = up.clone();
+  if (spd > 0.5) {
+    const CL = 0.35 * 3.5;
+    const liftMag = CL * dynamicPressure * CONFIG.wingArea;
+    liftDirection = up.clone().multiplyScalar(liftMag);
+
+    const inducedDrag = liftMag * liftMag / (4 * Math.PI * 10 * spd * spd * CONFIG.wingArea);
+    const k = (liftMag / dynamicPressure) / (Math.PI * 10);
+    const cdTotal = CONFIG.cdProfile + k;
+    const dragMag = cdTotal * dynamicPressure * CONFIG.wingArea + inducedDrag;
+    dragForce = state.velocity.clone().normalize().multiplyScalar(-dragMag);
+
+    // Control surfaces (creates torque)
+    const controls = getControls();
+    const effectiveSpd = Math.max(0.2, Math.min(spd / 50, 2));
+    const pitchTorque = controls.pitch * 8000 * effectiveSpd;
+    const rollTorque = controls.roll * 6000 * effectiveSpd;
+    const yawTorque = controls.yaw * 1000 * effectiveSpd;
+
+    const pitchAxis = right.clone();
+    const rollAxis = forward.clone();
+    const yawAxis = up.clone();
+
+    const totalTorque = pitchAxis.multiplyScalar(pitchTorque)
+      .add(rollAxis.multiplyScalar(rollTorque))
+      .add(yawAxis.multiplyScalar(yawTorque));
+
+    // Apply torques to angular velocity
+    const ixx = 500, iyy = 1800, izz = 1800;
+    state.angularVelocity.x += (totalTorque.x / ixx + (totalTorque.y / iyy) * 0.1) * dt;
+    state.angularVelocity.y += (totalTorque.y / iyy) * dt;
+    state.angularVelocity.z += (totalTorque.z / izz - (totalTorque.y / iyy) * 0.3) * dt;
+  }
 
   const totalForce = liftDirection.clone().add(dragForce).add(gravityForce).add(thrustForce);
-  const totalTorque = pitchAxis.multiplyScalar(pitchTorque)
-    .add(rollAxis.multiplyScalar(rollTorque))
-    .add(yawAxis.multiplyScalar(yawTorque));
-
-  // Apply forces
   const accel = totalForce.divideScalar(CONFIG.mass);
   state.velocity.add(accel.clone().multiplyScalar(dt));
 
   // Damping
   const damping = 0.98;
   state.angularVelocity.multiplyScalar(damping);
-
-  // Apply torques to angular velocity
-  const ixx = 500, iyy = 1800, izz = 1800;
-  state.angularVelocity.x += (totalTorque.x / ixx + (totalTorque.y / iyy) * 0.1) * dt;
-  state.angularVelocity.y += (totalTorque.y / iyy) * dt;
-  state.angularVelocity.z += (totalTorque.z / izz - (totalTorque.y / iyy) * 0.3) * dt;
 
   // Speed limits
   const maxSpd = CONFIG.maxSpeed + state.throttle * 50;
@@ -783,9 +783,10 @@ function animate() {
   const controls = getControls();
   if (keys['r']) {
     state.throttle = 0;
-    state.position.set(0, getTerrainHeight(0, 0) + 30, 0);
+    state.position.set(-350, getTerrainHeight(-350, 0) + 0.5, 0);
     state.velocity.set(0, 0, 0);
-    state.rotation.set(0, 0, 0);
+    state.rotation.set(0, 0, 0.06);
+    state.angularVelocity.set(0, 0, 0);
     aircraft.position.copy(state.position);
     aircraft.rotation.copy(state.rotation);
   }
@@ -813,7 +814,10 @@ function animate() {
   state.position.add(state.velocity.clone().multiplyScalar(dt));
   state.altitude = getAltitude();
   state.speed = state.velocity.length() * 1.94384; // knots
-  state.heading = (THREE.MathUtils.radToDeg(Math.atan2(-state.velocity.x, -state.velocity.z)) + 360) % 360;
+  state.heading = (THREE.MathUtils.radToDeg(Math.atan2(
+  new THREE.Vector3(1, 0, 0).applyQuaternion(aircraft.quaternion).z,
+  new THREE.Vector3(1, 0, 0).applyQuaternion(aircraft.quaternion).x
+)) + 360) % 360;
   state.verticalSpeed = (state.position.y - state.lastPosition.y) / dt * 60; // ft/min
 
   // Collision with ground
@@ -841,7 +845,6 @@ function animate() {
   aircraft.position.copy(state.position);
   aircraft.quaternion.copy(curQ);
   state.aircraftQuaternion = aircraft.quaternion.clone();
-  state.rotation.set(0, 0, 0);
   state.aircraftQuaternion.setFromRotationMatrix(aircraft.matrixWorld);
 
   // Propeller spin
@@ -908,6 +911,7 @@ function animate() {
   // Update HUD
   document.getElementById('hud-alt').textContent = Math.round(state.altitude * 3.28) + ' FT';
   document.getElementById('hud-spd').textContent = Math.round(state.speed) + ' KTS';
+  document.getElementById('hud-thr').textContent = Math.round(state.throttle * 100) + '%';
   document.getElementById('hud-hdg').textContent = String(Math.round(state.heading)).padStart(3, '0') + '°';
   const vs = Math.round(state.verticalSpeed * 3.28);
   const vsEl = document.getElementById('hud-vs');
