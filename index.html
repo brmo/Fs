@@ -408,7 +408,7 @@ for (let i = 0; i < 60; i++) {
 
 // ── Aircraft ──
 const aircraft = new THREE.Group();
-aircraft.position.set(-350, getTerrainHeight(-350, 0) + 0.5, 0);
+aircraft.position.set(0, getTerrainHeight(0, 0) + 0.5, 0);
 aircraft.rotation.set(0, 0, 0.06);
 scene.add(aircraft);
 
@@ -504,7 +504,7 @@ tailWheel.position.set(-6, -1.8, 0);
 aircraft.add(tailWheel);
 
 // ── Runway ──
-const runwayGeo = new THREE.PlaneGeometry(800, 30);
+const runwayGeo = new THREE.PlaneGeometry(400, 30);
 const runwayMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
 const runway = new THREE.Mesh(runwayGeo, runwayMat);
 runway.rotation.x = -Math.PI / 2;
@@ -514,14 +514,14 @@ worldGroup.add(runway);
 
 const markGeo = new THREE.PlaneGeometry(20, 2);
 const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-for (let x = -380; x <= 380; x += 40) {
+for (let x = -180; x <= 180; x += 40) {
   const mark = new THREE.Mesh(markGeo, markMat);
   mark.rotation.x = -Math.PI / 2;
   mark.position.set(x, getTerrainHeight(x, 0) + 0.3, 0);
   worldGroup.add(mark);
 }
 
-for (let x = -380; x <= 380; x += 20)
+for (let x = -180; x <= 180; x += 20)
   for (let s = -1; s <= 1; s += 2) {
     const light = new THREE.PointLight(0xffff00, 0.5, 30);
     light.position.set(x, 2, s * 15);
@@ -783,7 +783,7 @@ function animate() {
   const controls = getControls();
   if (keys['r']) {
     state.throttle = 0;
-    state.position.set(-350, getTerrainHeight(-350, 0) + 0.5, 0);
+    state.position.set(0, getTerrainHeight(0, 0) + 0.5, 0);
     state.velocity.set(0, 0, 0);
     state.rotation.set(0, 0, 0.06);
     state.angularVelocity.set(0, 0, 0);
