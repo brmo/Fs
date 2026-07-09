@@ -408,7 +408,7 @@ for (let i = 0; i < 60; i++) {
 
 // ── Aircraft ──
 const aircraft = new THREE.Group();
-aircraft.position.set(0, getTerrainHeight(0, 0) + 0.5, 0);
+aircraft.position.set(0, getTerrainHeight(0, 0) + 3.5, 0);
 aircraft.rotation.set(0, 0, 0.06);
 scene.add(aircraft);
 
@@ -783,7 +783,7 @@ function animate() {
   const controls = getControls();
   if (keys['r']) {
     state.throttle = 0;
-    state.position.set(0, getTerrainHeight(0, 0) + 0.5, 0);
+    state.position.set(0, getTerrainHeight(0, 0) + 3.5, 0);
     state.velocity.set(0, 0, 0);
     state.rotation.set(0, 0, 0.06);
     state.angularVelocity.set(0, 0, 0);
@@ -820,22 +820,22 @@ function animate() {
 )) + 360) % 360;
   state.verticalSpeed = (state.position.y - state.lastPosition.y) / dt * 60; // ft/min
 
-  // Collision with ground
-  if (state.altitude < -5) {
-    state.throttle = 0;
-  }
-  if (state.altitude < 1) {
-    const th = getTerrainHeight(state.position.x, state.position.z);
-    if (state.position.y < th && state.altitude < 2) {
-      // Bounce
-      state.position.y = th + 1;
-      state.velocity.y = Math.abs(state.velocity.y) * 0.3;
-      if (state.velocity.length() < 5) { state.velocity.set(0, 0, 0); }
-      // Crash threshold
-      if (state.velocity.length() > 80) {
-        state.velocity.multiplyScalar(0);
-        state.throttle = 0;
-      }
+  // Ground contact: wheels at y=-3 (main) and y=-1.8 (tail)
+  const gearHeight = 3.0;
+  const th = getTerrainHeight(state.position.x, state.position.z);
+  const groundLevel = th + gearHeight;
+  if (state.position.y < groundLevel) {
+    state.position.y = groundLevel;
+    if (state.velocity.y < 0) {
+      state.velocity.y = 0;
+    }
+    // Ground friction
+    const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(aircraft.quaternion);
+    const velForward = state.velocity.dot(forward) * forward;
+    const velSide = state.velocity.clone().sub(velForward);
+    state.velocity.copy(velForward.multiplyScalar(0.98)).add(velSide.multiplyScalar(0.9));
+    if (state.velocity.length() < 0.5) {
+      state.velocity.set(0, 0, 0);
     }
   }
 
